@@ -1,3 +1,10 @@
+> **This is a personal fork** of Chawan 0.5.5 that adds more modern CSS
+> (`gap`, `min()`/`max()`/`clamp()`, hidden popovers).  Its changes are
+> written with the help of an LLM.  Upstream does not accept such code, so
+> please **do not send patches or tickets from this fork upstream**.
+>
+> `nix run github:kyamel/chawan`
+
 [Chawan](https://chawan.net) is a TUI web (and (S)FTP, Gopher, Gemini,
 ...) browser with CSS, inline image and JavaScript support.
 
