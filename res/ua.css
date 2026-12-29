@@ -45,6 +45,9 @@ progress[value] {
 
 dialog:not([open]) { display: none }
 
+/* showing popovers is not supported, so they are always closed */
+[popover] { display: none }
+
 hr { border-bottom-style: outset; margin: 0 auto }
 hr[align=left i] { margin-left: 0; margin-right: auto }
 hr[align=right i] { margin-left: auto; margin-right: 0 }
