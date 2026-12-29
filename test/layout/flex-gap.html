@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<style>
+div > div { background: red }
+.f { display: flex; width: 20ch; background: blue }
+</style>
+<h1>one value</h1>
+<div class=f style="gap: 2ch"><div>ab</div><div>cd</div><div>ef</div></div>
+<h1>single item</h1>
+<div class=f style="gap: 2ch"><div>ab</div></div>
+<h1>row and column, wrapping</h1>
+<div class=f style="gap: 1em 3ch; flex-wrap: wrap"><div>abcdef</div><div>abcdef</div><div>abcdef</div></div>
+<h1>gap forces wrap</h1>
+<div class=f style="column-gap: 1ch; flex-wrap: wrap"><div>abcdefghij</div><div>abcdefghij</div></div>
+<h1>grow</h1>
+<div class=f style="gap: 4ch"><div style="flex: 1">ab</div><div style="flex: 1">cd</div></div>
+<h1>shrink</h1>
+<div class=f style="gap: 4ch"><div style="width: 20ch">ab</div><div style="width: 20ch">cd</div></div>
+<h1>percentage</h1>
+<div class=f style="column-gap: 50%"><div>ab</div><div>cd</div></div>
+<h1>justify-content</h1>
+<div class=f style="gap: 2ch; justify-content: flex-end"><div>ab</div><div>cd</div></div>
+<div class=f style="gap: 2ch; justify-content: center"><div>ab</div><div>cd</div></div>
+<div class=f style="gap: 2ch; justify-content: space-between"><div>ab</div><div>cd</div></div>
+<h1>reverse</h1>
+<div class=f style="gap: 2ch; flex-direction: row-reverse"><div>ab</div><div>cd</div></div>
+<h1>normal, invalid</h1>
+<div class=f style="gap: 2ch; gap: normal"><div>ab</div><div>cd</div></div>
+<div class=f style="gap: 2ch; gap: -1ch"><div>ab</div><div>cd</div></div>
+<div class=f style="gap: 2ch; gap: auto"><div>ab</div><div>cd</div></div>
+<h1>absolute child has no gap</h1>
+<div class=f style="gap: 2ch"><div>ab</div><div style="position: absolute; left: 30ch">x</div><div>cd</div></div>

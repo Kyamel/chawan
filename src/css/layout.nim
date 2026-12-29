@@ -2971,8 +2971,10 @@ type
     bounds: Bounds
     firstBaseline: LUnit
     baseline: LUnit
+    gap: Size
     canWrap: bool
     reverse: bool
+    hasLine: bool # has a line already been flushed?
     dim: DimensionType # main dimension
     baselineSet: bool
     alignItems: CSSAlignItems
@@ -2991,6 +2993,12 @@ proc layoutFlexItem(lctx: LayoutContext; box: BlockBox; input: LayoutInput) =
   lctx.layout(box, Offset0, input, irfForce)
 
 const FlexRow = {FlexDirectionRow, FlexDirectionRowReverse}
+
+# Sum of gaps between pending items on the main axis.
+proc gapSum(fctx: FlexContext; mctx: FlexMainContext): LUnit =
+  if mctx.pending.len <= 1:
+    return 0'lu
+  fctx.gap[fctx.dim] * (mctx.pending.len - 1).toLUnit()
 
 proc updateMaxSizes(mctx: var FlexMainContext; child: BlockBox;
     input: LayoutInput; dim: DimensionType; lctx: LayoutContext) =
@@ -3111,8 +3119,14 @@ proc flushMain(fctx: var FlexContext; mctx: var FlexMainContext;
   let dim = fctx.dim
   let odim = dim.opposite
   let lctx = fctx.lctx
+  let gapSum = fctx.gapSum(mctx)
+  if mctx.pending.len > 0:
+    if fctx.hasLine:
+      fctx.offset[odim] += fctx.gap[odim]
+      fctx.intr[odim] += fctx.gap[odim]
+    fctx.hasLine = true
   if fctx.space[dim].isDefinite:
-    let diff = fctx.space[dim].u - mctx.totalMainSize
+    let diff = fctx.space[dim].u - mctx.totalMainSize - gapSum
     let wt = if diff > 0'lu: fwtGrow else: fwtShrink
     # Do not grow shrink-to-fit input.
     if wt == fwtShrink or fctx.space[dim].t == scStretch:
@@ -3121,7 +3135,7 @@ proc flushMain(fctx: var FlexContext; mctx: var FlexMainContext;
     # Override with min-width/min-height, but *only* if we are smaller
     # than the desired size.  (Otherwise, we would incorrectly limit
     # max-content size when only a min-width is requested.)
-    let diff = input.bounds.a[dim].start - mctx.totalMainSize
+    let diff = input.bounds.a[dim].start - mctx.totalMainSize - gapSum
     mctx.redistributeMainSize(diff, fwtGrow, dim, lctx)
   let maxMarginSum = mctx.maxCrossMargin.sum()
   let h = (mctx.maxCrossSize + maxMarginSum).minClamp(input.bounds.a[odim])
@@ -3132,7 +3146,7 @@ proc flushMain(fctx: var FlexContext; mctx: var FlexMainContext;
   var intr = size(w = 0'lu, h = 0'lu)
   var offset = fctx.offset
   var diff = if fctx.space[dim].t == scStretch:
-    max(fctx.space[dim].u - mctx.totalMainSize, 0'lu)
+    max(fctx.space[dim].u - mctx.totalMainSize - gapSum, 0'lu)
   else:
     0'lu
   var marginDiff = 0'lu
@@ -3144,7 +3158,9 @@ proc flushMain(fctx: var FlexContext; mctx: var FlexMainContext;
   of JustifyContentFlexEnd: offset[dim] += diff
   of JustifyContentCenter: offset[dim] += diff div 2'lu
   of JustifyContentSpaceBetween, JustifyContentSpaceAround: discard
-  for it in mctx.pending.mitems:
+  for i, it in mctx.pending.mpairs:
+    if i > 0:
+      offset[dim] += fctx.gap[dim]
     let crossAlign = it.child.computed.getAlignSelf(fctx.alignItems)
     case crossAlign
     of AlignItemsStretch: fctx.stretchItem(it, h)
@@ -3197,6 +3213,8 @@ proc flushMain(fctx: var FlexContext; mctx: var FlexMainContext;
       fctx.baselineSet = true
       fctx.firstBaseline = baseline
     fctx.baseline = baseline
+  if not fctx.canWrap:
+    intr[dim] += gapSum
   if fctx.reverse:
     for it in mctx.pending:
       let child = it.child
@@ -3229,7 +3247,8 @@ proc layoutFlexIter(fctx: var FlexContext; mctx: var FlexMainContext;
     let outerSize = child.outerSize(dim, childSizes, lctx)
     if fctx.canWrap and (parentSpace[dim].t == scMinContent or
         parentSpace[dim].isDefinite and
-        mctx.totalMainSize + outerSize > parentSpace[dim].u):
+        mctx.totalMainSize + outerSize +
+        fctx.gap[dim] * mctx.pending.len.toLUnit() > parentSpace[dim].u):
       fctx.flushMain(mctx, input)
     mctx.updateMaxSizes(child, childSizes, dim, lctx)
     let grow = child.computed{"flex-grow"}
@@ -3257,6 +3276,10 @@ proc initFlexContext(lctx: LayoutContext; computed: CSSValues;
     justifyContent: computed{"justify-content"},
     alignItems: computed{"align-items"},
     dim: dim,
+    gap: size(
+      w = computed{"column-gap"}.px(space.w),
+      h = computed{"row-gap"}.px(space.h)
+    )
   )
 
 proc layoutFlex(lctx: LayoutContext; box: BlockBox; offset: Offset;
@@ -3288,7 +3311,10 @@ proc layoutFlex(lctx: LayoutContext; box: BlockBox; offset: Offset;
       realIntr[odim] = max(child.state.intr[odim], realIntr[odim])
     realIntr[odim] += mctx.maxCrossMargin.sum()
     var size: Size
-    size[dim] = mctx.totalMainSize
+    let gapSum = fctx.gapSum(mctx)
+    if not fctx.canWrap:
+      realIntr[dim] += gapSum
+    size[dim] = mctx.totalMainSize + gapSum
     size[odim] = mctx.maxCrossSize
     box.applySize(input, size, space)
     space[dim] = stretch(box.state.size[dim])

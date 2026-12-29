@@ -27,6 +27,7 @@ A list of supported standard properties, with notes on unimplemented values:
 * color (hex values, colors except system keywords, and functions `rgb`,
   `rgba`, `hsl`, `hsla`, `oklab`, `oklch`; see limitations on relative
   colors ("from" keyword) below)
+* column-gap (flex only)
 * content (string, (no-)open/close-quote, counter())
 * counter-increment
 * counter-reset
@@ -67,6 +68,7 @@ A list of supported standard properties, with notes on unimplemented values:
 * position (see below for `sticky` and `fixed`)
 * quotes
 * right
+* row-gap (flex only)
 * text-align
 * text-decoration (`none`, `underline`, `overline`, `line-through`)
 * text-transform
@@ -90,6 +92,7 @@ Shorthands:
 * list-style (list-style-image is skipped)
 * flex
 * flex-flow
+* gap
 * overflow
 
 Variables (the `var()` function) are fully supported.

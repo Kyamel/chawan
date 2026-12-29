@@ -568,6 +568,7 @@ const ValueTypes = [
   cptBorderTopColor: cvtColor,
   cptBottom: cvtLength,
   cptColor: cvtColor,
+  cptColumnGap: cvtLength,
   cptFlexBasis: cvtLength,
   cptFontSize: cvtLength,
   cptHeight: cvtLength,
@@ -585,6 +586,7 @@ const ValueTypes = [
   cptPaddingRight: cvtLength,
   cptPaddingTop: cvtLength,
   cptRight: cvtLength,
+  cptRowGap: cvtLength,
   cptTop: cvtLength,
   cptVerticalAlignLength: cvtLength,
   cptWidth: cvtLength,
@@ -670,7 +672,7 @@ const LayoutProperties* = {
   cptMinWidth, cptMinHeight, cptMaxWidth, cptMaxHeight,
   cptChaColspan, cptChaRowspan, cptVisibility, # collapse affects tables
   cptBorderCollapse, cptBorderSpacingInline, cptBorderSpacingBlock,
-  cptCaptionSide, cptPosition, cptJustifyContent
+  cptCaptionSide, cptPosition, cptJustifyContent, cptRowGap, cptColumnGap
 }
 
 proc isSame(a, b: CSSValues): bool =
@@ -2327,6 +2329,13 @@ proc parseValue(ctx: var CSSParser; t: CSSPropertyType;
     of cptPaddingLeft, cptPaddingRight, cptPaddingTop, cptPaddingBottom:
       makeEntry(t, ?ctx.parseLength(attrs, hasAuto = false,
         allowNegative = false))
+    of cptRowGap, cptColumnGap:
+      if ctx.peekIdentNoCase("normal"): # same as 0 in flex
+        ctx.seekToken()
+        makeEntry(t, CSSLengthZero)
+      else:
+        makeEntry(t, ?ctx.parseLength(attrs, hasAuto = false,
+          allowNegative = false))
     #TODO content for flex-basis
     else:
       makeEntry(t, ?ctx.parseLength(attrs, hasAuto = true,
@@ -2456,6 +2465,7 @@ const ShorthandMap* = [
   cstListStyle: @[cptListStylePosition, cptListStyleType],
   cstFlex: @[cptFlexGrow, cptFlexShrink, cptFlexBasis],
   cstFlexFlow: @[cptFlexDirection, cptFlexWrap],
+  cstGap: @[cptRowGap, cptColumnGap],
   cstOverflow: @[cptOverflowX, cptOverflowY],
   cstVerticalAlign: @[cptVerticalAlign, cptVerticalAlignLength],
   cstBorderSpacing: @[cptBorderSpacingInline, cptBorderSpacingBlock],
@@ -2800,7 +2810,7 @@ proc parseComputedValues0*(ctx: var CSSParser; p: CSSWidePropertyType;
       BorderAlias:
     return ctx.parseBorder(p.sh, attrs, res)
   of cstMargin, cstPadding, cstBorderStyle, cstBorderColor, cstBorderWidth,
-      cstInset, MarginAlias, PaddingAlias, BorderBoxAlias, InsetAlias:
+      cstInset, cstGap, MarginAlias, PaddingAlias, BorderBoxAlias, InsetAlias:
     return ctx.parseBoxShorthand(ShorthandMap[p.sh], attrs, res)
   of cstBackground: return ctx.parseBackground(attrs, res)
   of cstListStyle: return ctx.parseListStyle(attrs, res)
