@@ -95,7 +95,7 @@ proc canpx(l: CSSLength; sc: SizeConstraint): bool =
 proc px(l: CSSLength; p: LUnit): LUnit {.inline.} =
   if l.auto:
     return 0'lu
-  return (p.toFloat32() * l.perc + l.npx).toLUnit()
+  return l.resolve(p.toFloat32()).toLUnit()
 
 proc px(l: CSSLength; p: SizeConstraint): LUnit {.inline.} =
   if l.perc == 0:
@@ -103,7 +103,7 @@ proc px(l: CSSLength; p: SizeConstraint): LUnit {.inline.} =
   if l.auto:
     return 0'lu
   if p.t == scStretch:
-    return (p.u.toFloat32() * l.perc + l.npx).toLUnit()
+    return l.resolve(p.u.toFloat32()).toLUnit()
   return 0'lu
 
 proc stretchOrMaxContent(l: CSSLength; sc: SizeConstraint): SizeConstraint =
@@ -2530,7 +2530,7 @@ proc preLayoutTableRow(tctx: var TableContext; row, parent: BlockBox;
     let rowspan = min(box.computed{"-cha-rowspan"}, numrows - rowi)
     let cw = box.computed{"width"}
     let ch = box.computed{"height"}
-    let perc = if cw.auto: 0f32 else: cw.perc
+    let perc = if cw.auto or cw.isMath: 0f32 else: cw.perc
     let space = initSpace(
       w = cw.cellWidthPx(),
       h = ch.stretchOrMaxContent(tctx.space.h)

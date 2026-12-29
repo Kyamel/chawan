@@ -3,6 +3,7 @@
 import std/algorithm
 import std/macros
 import std/math
+import std/tables
 
 import config/conftypes
 import css/cssparser
@@ -284,10 +285,24 @@ type
   # * if isNaN(px) and isNaN(perc), the ident "auto"
   # * if px == 0, {npx} pixels
   # * if perc == 0, {perc} * the parent dimensions (*not* a percentage)
+  # * if only isNaN(perc), the math expression mathTab[int(npx)]
   # * otherwise, {npx} pixels + {perc}%
   CSSLength* = object
     npx*: float32
     perc*: float32
+
+  CSSMathOp = enum
+    cmoMin = "min"
+    cmoMax = "max"
+    cmoSum = "+"
+    cmoScale = "*"
+
+  # An expression that cannot be reduced to {npx} + {perc}% before the
+  # percentage base is known, e.g. min(10ch, 50%).
+  CSSMath = object
+    op: CSSMathOp
+    n: float32 # factor of cmoScale
+    args: seq[CSSLength]
 
   CSSContent* = ref object
     case t*: CSSContentType
@@ -804,15 +819,89 @@ template auto*(length: CSSLength): bool =
 template isPx*(length: CSSLength): bool =
   length.perc == 0
 
+# True if length is an entry in mathTab.
+proc isMath*(length: CSSLength): bool {.inline.} =
+  isNaN(length.perc) and not isNaN(length.npx)
+
+# True if length depends on the percentage base.
 proc isPerc*(length: CSSLength): bool {.inline.} =
-  not isNaN(length.perc) and length.perc != 0
+  not length.auto and length.perc != 0
 
 proc isZero*(length: CSSLength): bool {.inline.} =
   length.npx == 0 and length.perc == 0
 
+# Interned, so that equal expressions have an equal CSSLength.
+# This is never freed, but identical expressions are only stored once.
+var mathTab {.global.}: seq[CSSMath]
+var mathMap {.global.}: Table[CSSMath, int]
+
+# Must be exactly representable as a float32.
+const MaxMathLen = 1 shl 20
+
+proc `==`(a, b: CSSLength): bool =
+  cast[uint64](a) == cast[uint64](b)
+
+proc hash(math: CSSMath): Hash =
+  var h: Hash = 0
+  h = h !& int(math.op)
+  h = h !& int(cast[uint32](math.n))
+  for it in math.args:
+    h = h !& cast[int](it)
+  !$h
+
+proc newMathLength(op: CSSMathOp; args: sink seq[CSSLength]; n = 0f32):
+    Opt[CSSLength] =
+  let math = CSSMath(op: op, n: n, args: args)
+  var i = mathMap.getOrDefault(math, -1)
+  if i == -1:
+    i = mathTab.len
+    if i >= MaxMathLen:
+      return err()
+    mathTab.add(math)
+    mathMap[math] = i
+  ok(CSSLength(npx: float32(i), perc: NaN))
+
+# Resolve length with percentages relative to base.  length must not be auto.
+proc resolve*(length: CSSLength; base: float32): float32 =
+  if not length.isMath:
+    return base * length.perc + length.npx
+  let i = int(length.npx)
+  let op = mathTab[i].op
+  var res = mathTab[i].args[0].resolve(base)
+  if op == cmoScale:
+    return res * mathTab[i].n
+  for j in 1 ..< mathTab[i].args.len:
+    let x = mathTab[i].args[j].resolve(base)
+    case op
+    of cmoMin: res = min(res, x)
+    of cmoMax: res = max(res, x)
+    of cmoSum, cmoScale: res += x
+  res
+
+proc `$`*(length: CSSLength): string
+
+proc serializeMath(length: CSSLength): string =
+  let math = mathTab[int(length.npx)]
+  case math.op
+  of cmoMin, cmoMax:
+    result = $math.op & '('
+    for i, it in math.args.mypairs:
+      if i > 0:
+        result &= ", "
+      result &= $it
+    result &= ')'
+  of cmoSum:
+    result = "calc(" & $math.args[0] & " + " & $math.args[1] & ')'
+  of cmoScale:
+    result = "calc(" & $math.args[0] & " * "
+    result.addDouble(math.n)
+    result &= ')'
+
 proc `$`*(length: CSSLength): string =
   if length.auto:
     return "auto"
+  if length.isMath:
+    return length.serializeMath()
   var res = ""
   if length.perc != 0:
     res.addDouble(length.perc * 100)
@@ -1303,6 +1392,57 @@ proc parseAngle(tok: CSSToken): Opt[float32] =
 template calcSumNumber(num: float32): CSSCalcSum =
   CSSCalcSum(t: ccstNumber, n: num)
 
+const MathFunctions = {cftCalc, cftMin, cftMax, cftClamp}
+
+proc add(a, b: CSSLength): Opt[CSSLength] =
+  if a.isMath or b.isMath:
+    return newMathLength(cmoSum, @[a, b])
+  ok(CSSLength(npx: a.npx + b.npx, perc: a.perc + b.perc))
+
+proc scale(a: CSSLength; n: float32): Opt[CSSLength] =
+  if a.isMath:
+    return newMathLength(cmoScale, @[a], n)
+  ok(CSSLength(npx: a.npx * n, perc: a.perc * n))
+
+proc minMax(a, b: float32; op: CSSMathOp): float32 =
+  if op == cmoMin: min(a, b) else: max(a, b)
+
+proc minMax(a, b: CSSLength; op: CSSMathOp): Opt[CSSLength] =
+  if a.perc == 0 and b.perc == 0:
+    return ok(CSSLength(npx: minMax(a.npx, b.npx, op)))
+  # The percentage base is never negative.
+  if not a.isMath and not b.isMath and a.npx == 0 and b.npx == 0:
+    return ok(CSSLength(perc: minMax(a.perc, b.perc, op)))
+  newMathLength(op, @[a, b])
+
+proc minMax(a, b: CSSCalcSum; op: CSSMathOp): Opt[CSSCalcSum] =
+  if a.t != b.t:
+    return err()
+  case a.t
+  of ccstNumber: ok(calcSumNumber(minMax(a.n, b.n, op)))
+  of ccstDegree: ok(CSSCalcSum(t: ccstDegree, deg: minMax(a.deg, b.deg, op)))
+  of ccstLength: ok(CSSCalcSum(t: ccstLength, l: ?minMax(a.l, b.l, op)))
+
+# Parse the arguments of a function in MathFunctions, without its closing
+# parenthesis.
+proc parseMathArgs(ctx: var CSSParser; ft: CSSFunctionType;
+    attrs: ptr WindowAttributes): Opt[CSSCalcSum] =
+  var res = ?ctx.parseCalcSum(attrs)
+  if ft == cftCalc:
+    return ok(res)
+  var args = @[res]
+  while ctx.skipBlanksCheckHas().isOk and ctx.peekTokenType() == cttComma:
+    ctx.seekToken()
+    args.add(?ctx.parseCalcSum(attrs))
+  if ft == cftClamp: # clamp(a, b, c) is max(a, min(b, c))
+    if args.len != 3:
+      return err()
+    return minMax(args[0], ?minMax(args[1], args[2], cmoMin), cmoMax)
+  let op = if ft == cftMin: cmoMin else: cmoMax
+  for i in 1 ..< args.len:
+    res = ?minMax(res, args[i], op)
+  ok(res)
+
 proc parseCalcValue(ctx: var CSSParser; attrs: ptr WindowAttributes):
     Opt[CSSCalcSum] =
   ?ctx.skipBlanksCheckHas()
@@ -1320,10 +1460,11 @@ proc parseCalcValue(ctx: var CSSParser; attrs: ptr WindowAttributes):
     of ccskMinusInfinity: return ok(calcSumNumber(-Inf))
     of ccskNaN: return err() #TODO it seems nobody implements this yet?
   of cttLparen, cttFunction:
-    if t == cttFunction and ctx.peekToken().ft != cftCalc:
+    let ft = if t == cttFunction: ctx.peekToken().ft else: cftCalc
+    if ft notin MathFunctions:
       return err()
     ctx.seekToken()
-    var res = ctx.parseCalcSum(attrs)
+    var res = ctx.parseMathArgs(ft, attrs)
     if ctx.has() and ctx.peekTokenType() != cttRparen:
       res = Opt[CSSCalcSum].err()
     ctx.skipFunction()
@@ -1365,8 +1506,7 @@ proc parseCalcProduct(ctx: var CSSParser; attrs: ptr WindowAttributes):
       n = b.n
     case a.t
     of ccstLength:
-      a.l.npx *= n
-      a.l.perc *= n
+      a.l = ?a.l.scale(n)
     of ccstNumber:
       a.n *= n
     of ccstDegree:
@@ -1387,8 +1527,7 @@ proc parseCalcSum(ctx: var CSSParser; attrs: ptr WindowAttributes):
       return err()
     case b.t
     of ccstLength:
-      a.l.npx += mul * b.l.npx
-      a.l.perc += mul * b.l.perc
+      a.l = ?a.l.add(?b.l.scale(mul))
     of ccstDegree:
       a.deg += mul * b.deg
     of ccstNumber:
@@ -1396,9 +1535,10 @@ proc parseCalcSum(ctx: var CSSParser; attrs: ptr WindowAttributes):
   ok(a)
 
 # Note: `attrs' may be nil, in that case only numbers are accepted.
-proc parseCalc(ctx: var CSSParser; attrs: ptr WindowAttributes):
-    Opt[CSSCalcSum] =
-  var res = ctx.parseCalcSum(attrs)
+# ft is the type of the function whose arguments are being parsed.
+proc parseCalc(ctx: var CSSParser; ft: CSSFunctionType;
+    attrs: ptr WindowAttributes): Opt[CSSCalcSum] =
+  var res = ctx.parseMathArgs(ft, attrs)
   if ctx.has() and ctx.peekTokenType() != cttRparen:
     res = Opt[CSSCalcSum].err()
   ctx.skipFunction()
@@ -1439,15 +1579,19 @@ proc parseColorComponent(ctx: var CSSParser): Opt[CSSColorComponent] =
   ?ctx.skipBlanksCheckHas()
   case ctx.peekTokenType()
   of cttFunction:
-    if ctx.peekToken().ft != cftCalc:
+    let ft = ctx.peekToken().ft
+    if ft notin MathFunctions:
       ctx.seek()
       return err()
     ctx.seekToken()
-    let res = ?ctx.parseCalc(nil)
+    let res = ?ctx.parseCalc(ft, nil)
     case res.t
     of ccstNumber: return ok(colorComponentNum(res.n))
     of ccstDegree: return ok(colorComponentDegree(res.deg))
-    of ccstLength: return ok(colorComponentPerc(res.l.perc * 100))
+    of ccstLength:
+      if res.l.isMath:
+        return err()
+      return ok(colorComponentPerc(res.l.perc * 100))
   of cttNumber:
     let tok = ctx.consume()
     return ok(colorComponentNum(tok.num))
@@ -1654,10 +1798,10 @@ proc parseANSI(ctx: var CSSParser): Opt[CSSColor] =
   of cttNumber:
     return ansiColorNumeric(tok.toi)
   of cttFunction:
-    if tok.ft != cftCalc:
+    if tok.ft notin MathFunctions:
       ctx.skipFunction()
       return err()
-    let res = ?ctx.parseCalc(nil)
+    let res = ?ctx.parseCalc(tok.ft, nil)
     if res.t == ccstNumber:
       return ansiColorNumeric(int32(res.n))
   of cttIdent:
@@ -1753,10 +1897,10 @@ proc parseLength*(ctx: var CSSParser; attrs: WindowAttributes;
     if hasAuto and tok.s.equalsIgnoreCase("auto"):
       return ok(CSSLengthAuto)
   of cttFunction:
-    if tok.ft != cftCalc:
+    if tok.ft notin MathFunctions:
       ctx.skipFunction()
       return err()
-    let res = ?ctx.parseCalc(unsafeAddr attrs)
+    let res = ?ctx.parseCalc(tok.ft, unsafeAddr attrs)
     if res.t == ccstLength:
       return ok(res.l)
   else: discard
@@ -2412,7 +2556,7 @@ proc parseBorder(ctx: var CSSParser; sh: CSSShorthandType;
         color = makeEntry(cptBorderLeftColor, ?ctx.parseColor())
         inc ncolor
     of cttFunction:
-      if ctx.peekToken().ft == cftCalc:
+      if ctx.peekToken().ft in MathFunctions:
         width = makeEntry(cptBorderLeftWidth, ?ctx.parseLineWidth(attrs))
         inc nwidth
       else:

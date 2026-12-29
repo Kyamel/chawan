@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<div style="width: 20ch">
+<!-- valid -->
+<div style="width: min(5ch, 10ch); background: red">5ch</div>
+<div style="width: max(5ch, 10ch, 3ch); background: red">10ch</div>
+<div style="width: min(50%, 25%); background: red">5ch</div>
+<div style="width: min(50%, 8ch); background: red">8ch</div>
+<div style="width: min(50%, 15ch); background: red">10ch</div>
+<div style="width: max(50%, 15ch); background: red">15ch</div>
+<div style="width: min(100% - 2 * 3ch, 30ch); background: red">14ch</div>
+<div style="width: min(4ch); background: red">4ch</div>
+<div style="width: clamp(5ch, 50%, 8ch); background: red">8ch</div>
+<div style="width: clamp(12ch, 50%, 15ch); background: red">12ch</div>
+<div style="width: clamp(5ch, 50%, 15ch); background: red">10ch</div>
+<div style="width: clamp(9ch, 6ch, 5ch); background: red">9ch</div>
+<div style="width: calc(min(50%, 8ch) + 2ch); background: red">10ch</div>
+<div style="width: calc(20ch - min(50%, 8ch)); background: red">12ch</div>
+<div style="width: calc(2 * min(50%, 4ch)); background: red">8ch</div>
+<div style="width: calc(min(50%, 8ch) / 2 - 1ch); background: red">3ch</div>
+<div style="width: min(max(25%, 7ch), 50%); background: red">7ch</div>
+<div style="width: calc(1ch * max(2, 6)); background: red">6ch</div>
+<div style="max-width: min(50%, 8ch); background: red">8ch</div>
+<div style="padding-left: min(50%, 3ch); background: red">3ch pad</div>
+<div style="--x: 6ch; width: min(var(--x), 100%); background: red">6ch</div>
+<div style="color: rgb(max(0, 255) 0 0)">red</div>
+<!-- invalid -->
+<div style="width: min(); background: red">test</div>
+<div style="width: min(1ch 2ch); background: red">test</div>
+<div style="width: min(1ch,); background: red">test</div>
+<div style="width: min(1, 2ch); background: red">test</div>
+<div style="width: clamp(1ch, 2ch); background: red">test</div>
+<div style="width: calc(1ch, 2ch); background: red">test</div>
+</div>
+<!-- indefinite percentage base -->
+<div style="float: left; background: blue"><div style="width: min(50%, 8ch); background: red">abcdef</div></div>
+<table style="clear: both"><tr><td style="width: min(50%, 8ch); background: red">ab</td><td>cd</td></tr></table>

@@ -94,7 +94,8 @@ Shorthands:
 
 Variables (the `var()` function) are fully supported.
 
-Values of `<length>` or absolute `<color>` types support `calc()`
+Values of `<length>` or absolute `<color>` types support `calc()`, `min()`,
+`max()` and `clamp()`
 expressions.  However, colors relative to `currentcolor`, as well as named
 color components in `calc` expressions (e.g. `hsl(from currentcolor 9 s l)`
 or `hsl(from hsl(20, 50, 50) calc(h + 9) s l)`) are not supported.
